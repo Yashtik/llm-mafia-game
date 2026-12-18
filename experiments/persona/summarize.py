@@ -2,6 +2,7 @@
 
 import argparse
 from collections import Counter
+from contextlib import closing
 import csv
 import json
 import math
@@ -28,7 +29,7 @@ def connect(directory):
 
 
 def summarize(directory):
-    with connect(directory) as conn:
+    with closing(connect(directory)) as conn:
         spec = json.loads(conn.execute("SELECT value FROM metadata WHERE key='manifest'").fetchone()[0])['spec']
         groups = {(model, condition, role): Counter() for model in spec['models']
                   for condition in spec['conditions'] for role in spec['roles']}
@@ -120,7 +121,7 @@ def main(argv=None):
         write_csv(args.directory / 'summary.csv', rows)
         write_csv(args.directory / 'comparisons.csv', comparisons)
         if args.export_transcripts:
-            with connect(args.directory) as conn, (args.directory / 'transcripts.jsonl').open('w', encoding='utf-8') as output:
+            with closing(connect(args.directory)) as conn, (args.directory / 'transcripts.jsonl').open('w', encoding='utf-8') as output:
                 for attempt_id, session_id, payload in conn.execute('SELECT id, session_id, record FROM attempts ORDER BY id'):
                     output.write(json.dumps({'attempt_id': attempt_id, 'session_id': session_id,
                                              **json.loads(payload)}, ensure_ascii=False) + '\n')

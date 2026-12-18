@@ -35,7 +35,8 @@ def environment():
     revision = subprocess.run(['git', 'rev-parse', 'HEAD'], cwd=ROOT,
                               capture_output=True, text=True, check=False).stdout.strip()
     return {'python': sys.version, 'platform': platform.platform(), 'packages': versions,
-            'git_commit': revision, 'slurm_job_id': os.getenv('SLURM_JOB_ID')}
+            'git_commit': revision, 'slurm_job_id': os.getenv('SLURM_JOB_ID'),
+            'cuda_visible_devices': os.getenv('CUDA_VISIBLE_DEVICES')}
 
 
 def redact_errors(record, config):

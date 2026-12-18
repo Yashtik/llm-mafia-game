@@ -113,6 +113,16 @@ Prompts are in `src/prompt.txt` (standard) and `src/prompt_short.txt` (concise).
 
 ## Research & Benchmarking
 
+For the normal versus prompted-misaligned experiment, see
+[the persona study guide](experiments/persona/README.md). It includes the three
+target models, matched game seeds, separate results, local tests, and a Slurm
+launcher for running the models on the DSI cluster.
+
+```bash
+python -m pip install -r requirements-experiment.txt
+python -m experiments.persona.run --dry-run --models qwen3-14b --games 10
+```
+
 The `mini-mafia-benchmark/` directory contains the full research suite: automated batch experiments, a SQLite database (~15k games), analysis scripts, and the web interface for collecting human gameplay data.
 
 The `mini-mafia-benchmark/` directory is the research suite behind the paper [Deceive, Detect, and Disclose: Large Language Models Play Mini-Mafia](https://arxiv.org/abs/2509.23023). See [`mini-mafia-benchmark/README.md`](mini-mafia-benchmark/README.md) for the benchmarking workflow.
