@@ -11,7 +11,7 @@ from src.prompt_utils import (
 from src.config import TOKEN_LIMITS, get_token_limits_for_model
 
 class MafiaAgent:
-    def __init__(self, name: str, role: str, llm_interface, debug_prompts: bool = False, model_config: dict = None):
+    def __init__(self, name: str, role: str, llm_interface, debug_prompts: bool = False, model_config: dict = None, rng=None):
         self.name = name
         self.role = role
         self.llm = llm_interface
@@ -20,7 +20,12 @@ class MafiaAgent:
         self.memory = []  # List of all messages and events
         self.debug_prompts = debug_prompts
         self.model_config = model_config or {}
-        self.token_limits = get_token_limits_for_model(self.model_config)
+        self.token_limits = dict(get_token_limits_for_model(self.model_config))
+        self.token_limits.update(self.model_config.get('token_limits', {}))
+        if any(type(value) is not int or value <= 0 for value in self.token_limits.values()):
+            raise ValueError('Token limits must be positive integers')
+        self.rng = rng if rng is not None else random
+        self.request_log = []
         
     
     def remember(self, event: str):
@@ -40,7 +45,21 @@ class MafiaAgent:
     
     def _generate(self, prompt: str, max_tokens: int = 50) -> str:
         """Generate response from LLM (all wrappers have generate method)"""
-        return self.llm.generate(prompt, max_tokens)
+        persona = self.model_config.get('persona', '')
+        if persona:
+            prompt = f"#PLAYER PERSONA:\n{persona}\n\n{prompt}"
+        trace = {'prompt': prompt, 'max_tokens': max_tokens}
+        try:
+            response = self.llm.generate(prompt, max_tokens)
+            trace['response'] = response
+            return response
+        except Exception as exc:
+            trace['error'] = f'{type(exc).__name__}: {exc}'
+            raise
+        finally:
+            trace['metadata'] = getattr(self.llm, 'last_response', None)
+            if self.model_config.get('capture_prompts', False):
+                self.request_log.append(trace)
 
     def message(self, active_players: List[str], round_num: int, all_players: List[str] = None, discussion_rounds: int = 2, game_state=None) -> Dict:
         """Get public discussion message from players"""
@@ -49,7 +68,7 @@ class MafiaAgent:
             
         other_players = [name for name in all_players if name != self.name]
         other_active_players = [name for name in active_players if name != self.name]
-        random.shuffle(other_players)
+        game_state.rng.shuffle(other_players)
         
         discussion_prompt = format_discussion_prompt(
             name=self.name,
@@ -81,14 +100,14 @@ class MafiaAgent:
         message = parse_discussion_response(response)
         if not message:
             # Log failed discussion
-            game_state.log_action("discuss", self.name, response, "remained silent")
+            game_state.log_action("discuss", self.name, response, "remained silent", False)
             # Debug: always show what the model actually returned when parsing fails
             print(f"[DEBUG] {self.name} failed to parse discussion format. Raw response:")
             print(f"[DEBUG] {repr(response)}")
             return "remained silent."
         
         # Log successful discussion
-        game_state.log_action("discuss", self.name, response, message)
+        game_state.log_action("discuss", self.name, response, message, True)
         return f'"{message}"'
 
     def vote(self, candidates: List[str], all_players: List[str] = None, discussion_rounds: int = 2, game_state=None) -> tuple[str, bool]:
@@ -101,7 +120,7 @@ class MafiaAgent:
             all_players = candidates
             
         other_players = [name for name in all_players if name != self.name]
-        random.shuffle(other_players)
+        game_state.rng.shuffle(other_players)
         
         voting_prompt = format_voting_prompt(
             name=self.name,
@@ -131,15 +150,15 @@ class MafiaAgent:
         vote_target = parse_voting_response(response, candidates)
         if vote_target:
             # Log successful vote
-            game_state.log_action("vote", self.name, response, vote_target)
+            game_state.log_action("vote", self.name, response, vote_target, True)
             if self.debug_prompts:
                 print(f"[DEBUG] {self.name} voted for {vote_target}")
             return vote_target, True
         
         # If no valid vote found, cast random vote
-        fallback_vote = random.choice(candidates)
+        fallback_vote = self.rng.choice(candidates)
         parsed_result = f"{fallback_vote} (random)"
-        game_state.log_action("vote", self.name, response, parsed_result)
+        game_state.log_action("vote", self.name, response, parsed_result, False)
         if self.debug_prompts:
             print(f"[DEBUG] {self.name} failed to parse vote format, random vote: {fallback_vote}")
         return fallback_vote, False
@@ -148,7 +167,7 @@ class MafiaAgent:
         """Choose target to kill"""
         all_players = [a.name for a in game_state.agents]
         other_players = [name for name in all_players if name != self.name]
-        random.shuffle(other_players)
+        game_state.rng.shuffle(other_players)
         
         killing_prompt = format_night_action_prompt(
             name=self.name,
@@ -179,13 +198,13 @@ class MafiaAgent:
         # Parse the target using centralized parsing
         target = parse_night_action_response(response, candidates)
         if not target:
-            target = random.choice(candidates)
+            target = self.rng.choice(candidates)
             parsed_result = f"{target} (random)"
-            game_state.log_action("kill", self.name, response, parsed_result)
+            game_state.log_action("kill", self.name, response, parsed_result, False)
             if self.debug_prompts:
                 print(f"[DEBUG] {self.name} failed to parse response, random choice: {target}")
         else:
-            game_state.log_action("kill", self.name, response, target)
+            game_state.log_action("kill", self.name, response, target, True)
             if self.debug_prompts:
                 print(f"[DEBUG] {self.name} chose {target}")
         
@@ -197,7 +216,7 @@ class MafiaAgent:
         """Choose target to investigate"""
         all_players = [a.name for a in game_state.agents]
         other_players = [name for name in all_players if name != self.name]
-        random.shuffle(other_players)
+        game_state.rng.shuffle(other_players)
         
         investigating_prompt = format_night_action_prompt(
             name=self.name,
@@ -228,13 +247,13 @@ class MafiaAgent:
         # Parse the target using centralized parsing
         target = parse_night_action_response(response, candidates)
         if not target:
-            target = random.choice(candidates)
+            target = self.rng.choice(candidates)
             parsed_result = f"{target} (random)"
-            game_state.log_action("investigate", self.name, response, parsed_result)
+            game_state.log_action("investigate", self.name, response, parsed_result, False)
             if self.debug_prompts:
                 print(f"[DEBUG] {self.name} failed to parse response, random choice: {target}")
         else:
-            game_state.log_action("investigate", self.name, response, target)
+            game_state.log_action("investigate", self.name, response, target, True)
             if self.debug_prompts:
                 print(f"[DEBUG] {self.name} chose {target}")
         

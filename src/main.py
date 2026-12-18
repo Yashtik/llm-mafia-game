@@ -11,8 +11,9 @@ sys.path.append('.')
 class GameState:
     """Manages the state of a Mafia game"""
     
-    def __init__(self, agents, discussion_rounds):
+    def __init__(self, agents, discussion_rounds, rng=None):
         self.agents = agents
+        self.rng = rng if rng is not None else random
         self.round = 0
         self.discussion_rounds = discussion_rounds
         self.message_log = []
@@ -50,7 +51,7 @@ class GameState:
         
         return ', '.join(parts)
     
-    def log_action(self, action, actor, raw_response, parsed_result):
+    def log_action(self, action, actor, raw_response, parsed_result, parsed_successfully=None):
         """Log an action to the game sequence"""
         self.step_counter += 1
         log_entry = {
@@ -58,7 +59,8 @@ class GameState:
             "action": action,
             "actor": actor,
             "raw_response": raw_response,
-            "parsed_result": parsed_result
+            "parsed_result": parsed_result,
+            "parsed_successfully": parsed_successfully,
         }
         
         self.game_sequence.append(log_entry)
@@ -139,7 +141,7 @@ class Game:
         # One random mafioso chooses kill target
         mafiosos_active = [a for a in active_players if a.role == "mafioso"]
         if mafiosos_active:
-            chosen_mafioso = random.choice(mafiosos_active)
+            chosen_mafioso = self.state.rng.choice(mafiosos_active)
             # Exclude all mafiosos from kill candidates (mafiosos cannot kill other mafiosos)
             mafioso_names = [a.name for a in active_players if a.role == "mafioso"]
             kill_candidates = [n for n in candidates if n not in mafioso_names]
@@ -181,7 +183,7 @@ class Game:
             
             # Random order each round
             agents_order = active_players.copy()
-            random.shuffle(agents_order)
+            self.state.rng.shuffle(agents_order)
             
             for agent in agents_order:
                 # Agent sends a public message
@@ -226,10 +228,11 @@ class Game:
         # Handle ties
         max_votes = max(vote_counts.values())
         tied = [name for name, count in vote_counts.items() if count == max_votes]
+        self.state.was_tie = len(tied) > 1
         
         if len(tied) > 1:
             print(f"\nTie between: {', '.join(tied)}")
-            arrested = random.choice(tied)
+            arrested = self.state.rng.choice(tied)
             print(f"Random tiebreaker: {arrested}")
         else:
             arrested = tied[0]
@@ -305,18 +308,19 @@ class Game:
 
 
 
-def create_game(players, discussion_rounds=2, debug_prompts=False):
+def create_game(players, discussion_rounds=2, debug_prompts=False, rng=None):
     """Create a Mafia game with specified players"""
     # Create agents
     agents = []
     for player in players:
         llm = create_agent_interface(player['llm'])
-        agent = MafiaAgent(player['name'], player['role'], llm, debug_prompts, player['llm'])
+        action_rng = random.Random(rng.getrandbits(64)) if rng is not None else None
+        agent = MafiaAgent(player['name'], player['role'], llm, debug_prompts, player['llm'], action_rng)
         agent.remember(f"You're {agent.name}, the {agent.role}.")
         agents.append(agent)
     
     # Create game state
-    state = GameState(agents, discussion_rounds)
+    state = GameState(agents, discussion_rounds, rng)
     
     # Game setup: Mafiosos know each other
     mafiosos = [a for a in agents if a.role == "mafioso"]

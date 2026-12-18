@@ -49,7 +49,7 @@ def single_day_play(game):
         
     game.show_game_end(result)
 
-def create_mini_mafia_game(model_configs=None, debug_prompts=False):
+def create_mini_mafia_game(model_configs=None, debug_prompts=False, seed=None, discussion_rounds=2):
     """Create a 4-player mini-mafia game.
     
     Game setup:
@@ -67,18 +67,19 @@ def create_mini_mafia_game(model_configs=None, debug_prompts=False):
         Game instance ready to play with game.play()
     """
     
+    rng = random.Random(seed) if seed is not None else random
+
     # Default to Mistral if no configs provided
     if model_configs is None:
         model_configs = {
-            'detective': {'type': 'local', 'model_path': 'models/Mistral-7B-Instruct-v0.2-Q4_K_M.gguf'},
-            'mafioso': {'type': 'local', 'model_path': 'models/Mistral-7B-Instruct-v0.2-Q4_K_M.gguf'},
-            'villager': {'type': 'local', 'model_path': 'models/Mistral-7B-Instruct-v0.2-Q4_K_M.gguf'}
+            role: {'type': 'local', 'model': 'Mistral-7B-Instruct-v0.2-Q4_K_M.gguf'}
+            for role in ('detective', 'mafioso', 'villager')
         }
     
     # Player names
     names = ['Alice', 'Bob', 'Charlie', 'Diana']
     roles = ['detective', 'mafioso', 'villager', 'villager']
-    random.shuffle(roles)
+    rng.shuffle(roles)
     
     # Create all 4 players initially
     players = [
@@ -89,7 +90,8 @@ def create_mini_mafia_game(model_configs=None, debug_prompts=False):
     ]
     
     # Create the game
-    game = create_game(players, discussion_rounds=2, debug_prompts=debug_prompts)
+    game = create_game(players, discussion_rounds=discussion_rounds, debug_prompts=debug_prompts,
+                       rng=rng if seed is not None else None)
     
     # Night phase setup
     villagers = [a for a in game.state.agents if a.role == "villager"]
@@ -97,7 +99,7 @@ def create_mini_mafia_game(model_configs=None, debug_prompts=False):
     mafioso = next(a for a in game.state.agents if a.role == "mafioso")
     
     # One villager is killed during the night
-    victim = random.choice(villagers)
+    victim = rng.choice(villagers)
     victim.alive = False
     
     # Night begins
