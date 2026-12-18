@@ -1,0 +1,2 @@
+# Minimal client and test environment; no local GPU libraries needed.
+openai>=1.60.0,<3

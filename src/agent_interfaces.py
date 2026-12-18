@@ -433,6 +433,10 @@ def get_model_display_name(llm_wrapper):
 def create_agent_interface(llm_config):
     """Create agent interface - supports AI models (local, openai, anthropic, etc.) and human players"""
     llm_type = llm_config.get('type', 'local')
+
+    if llm_type in ('vllm', 'openai_compatible'):
+        from src.served_model import ServedModel
+        return ServedModel(llm_config)
     
     if llm_type == 'local':
         # Use shared model to avoid conflicts
