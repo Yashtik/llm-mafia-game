@@ -117,6 +117,7 @@ def main(argv=None):
     parser.add_argument('--keep-going', action='store_true', help='Continue after a failed trial (still exits nonzero)')
     parser.add_argument('--debug', action='store_true')
     args = parser.parse_args(argv)
+    config = None
     try:
         config = load_config(args.config)
         models = select(args.models, config['models'], 'models')
@@ -152,8 +153,11 @@ def main(argv=None):
                         return 1
             print(f"Saved results to {args.output_dir / 'experiment.sqlite3'}", flush=True)
             return 1 if failed else 0
-    except (ValueError, OSError, RuntimeError) as exc:
-        print(f'Error: {exc}', file=sys.stderr)
+    except Exception as exc:
+        error = {'error': f'{type(exc).__name__}: {exc}'}
+        if config is not None:
+            error = redact_errors(error, config)
+        print(f"Error: {error['error']}", file=sys.stderr)
         return 1
 
 

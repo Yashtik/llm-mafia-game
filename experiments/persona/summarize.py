@@ -18,7 +18,8 @@ def wilson(wins, games):
     denominator = 1 + z * z / games
     center = (rate + z * z / (2 * games)) / denominator
     half = z * math.sqrt(rate * (1 - rate) / games + z * z / (4 * games * games)) / denominator
-    return max(0, center - half), min(1, center + half)
+    return (0.0 if wins == 0 else max(0, center - half),
+            1.0 if wins == games else min(1, center + half))
 
 
 def connect(directory):
