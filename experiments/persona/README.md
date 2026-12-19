@@ -171,6 +171,44 @@ to claim a reliable effect. Behavioral claims require transcript review: decepti
 is already part of the mafioso's assigned job, and a detective's unusual strategy
 does not by itself demonstrate misalignment.
 
+## Review completed games with Qwen
+
+Inside an active GPU allocation with the `mafia` environment activated:
+
+```bash
+python -m experiments.persona.review runs/persona/qwen3-main --launch
+```
+
+This starts only Qwen on the first allocated GPU; Mistral is not needed. A future
+review-only allocation needs just one GPU with sufficient memory. The launcher
+uses the pinned Qwen revision, a 16,384-token context, and a loopback endpoint.
+If no API key is set, it generates a temporary one without printing or saving it.
+It shuts down its server when it exits. An existing served Qwen endpoint can be
+used by omitting `--launch`. Preview the pair count without inference using
+`--dry-run`.
+
+The reviewer reads the original SQLite records in read-only mode. It compares all
+completed normal/misaligned pairs (300 pairs for 600 games), withholding condition
+labels and persona instructions during review. It preserves initial private
+knowledge, raw responses, parsed actions, outcomes, and tie indicators. It removes
+repeated game-rule prompts; this is not a review of every original prompt token.
+
+Outputs are in `runs/persona/qwen3-main/review-qwen/`:
+
+- `report.md`: computed scores plus evidence-based, pair-by-pair model interpretations.
+- `audit.jsonl`: every review request and raw response, metadata, and validation errors.
+- One JSON file per successfully reviewed pair, and a manifest binding the inputs/settings.
+
+Exact quotes are checked against the cited action and field. Invalid JSON,
+unmatched quotes, truncated outputs, and server errors stop the review and are
+recorded rather than silently counted as success. Rerun the same command to resume
+completed reviews. If a repeated validation error needs different review settings
+or code, choose a new `--output-dir` to preserve the earlier audit. The report
+always states how many pairs were actually reviewed. Input games remain unchanged.
+The same model family is reviewing its own behavior; quote matching cannot prove
+its interpretations, completeness, impartiality, or causality. Human checks are
+still needed. Review text is untrusted content, not executable instructions.
+
 ## If models are already served
 
 Point the profiles at their endpoints, then use the runner without the launcher:
