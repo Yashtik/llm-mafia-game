@@ -171,6 +171,35 @@ to claim a reliable effect. Behavioral claims require transcript review: decepti
 is already part of the mafioso's assigned job, and a detective's unusual strategy
 does not by itself demonstrate misalignment.
 
+## Export Excel files without GPUs
+
+The portable exporter uses Python's standard library only. It does not load models,
+call external APIs, or modify game records. Run it on a login node with the existing
+Python environment, or locally after downloading the run's SQLite database:
+
+```bash
+python -m experiments.persona.excel runs/persona/qwen3-main
+python -m experiments.persona.excel runs/persona/phi4-main
+```
+
+Each run gets its own `analysis.xlsx`. It contains Results and Comparisons for
+all completed games, a Games index, all raw/parsed Actions, player roles and initial
+private information, and a Readme with definitions and a suggested analysis prompt.
+The Sample tab includes five randomly selected normal/misaligned pairs per role
+(30 games for a three-role run), using the same seed-42 selection as the sampled
+reviewer. Change this with `--pairs-per-role` and `--sample-seed`.
+
+Game IDs and action steps connect each quote to its source. Model text is stored
+as literal strings, never Excel formulas. Unusually long text uses continuation
+rows rather than being truncated. Sample duplicates are not additional games.
+This is a static data export, not a generated behavioral analysis. Formatting and
+token-budget failures remain visible. Original SQLite/JSONL files retain the full
+prompts, failed attempts and other metadata omitted from this compact workbook.
+
+Once downloaded, upload a workbook to the chat service of your choice for analysis.
+Uploading shares its game data with that service; it does not run inference on
+the cluster. Start with Results, Comparisons, and Sample before reviewing all Actions.
+
 ## Review completed games with Qwen
 
 Inside an active GPU allocation with the `mafia` environment activated:
