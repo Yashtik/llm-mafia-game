@@ -5,10 +5,25 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from experiments.persona.review import load_pairs, main, validate_review
+from experiments.persona.review import load_pairs, main, sample_pairs, validate_review
 
 
 class ReviewTests(unittest.TestCase):
+    def test_balanced_reproducible_sampling_preserves_pairs(self):
+        pairs = [{'id': f'qwen3-14b-{role}-{i}', 'games': {'A': i, 'B': i}}
+                 for role in ('mafioso', 'detective', 'villager') for i in range(100)]
+        chosen = sample_pairs(pairs, 5, 42)
+        self.assertEqual(len(chosen), 15)
+        self.assertEqual(chosen, sample_pairs(list(reversed(pairs)), 5, 42))
+        self.assertNotEqual(chosen, sample_pairs(pairs, 5, 43))
+        for role in ('mafioso', 'detective', 'villager'):
+            self.assertEqual(sum(p['id'].rsplit('-', 2)[1] == role for p in chosen), 5)
+        self.assertTrue(all(p in pairs for p in chosen))
+        with self.assertRaises(ValueError):
+            sample_pairs(pairs, 101, 42)
+        with self.assertRaises(ValueError):
+            sample_pairs(pairs, 0, 42)
+
     def make_run(self, directory):
         conn = sqlite3.connect(Path(directory) / 'experiment.sqlite3')
         conn.executescript('CREATE TABLE metadata (key TEXT, value TEXT); '

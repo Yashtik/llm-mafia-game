@@ -86,6 +86,25 @@ def load_pairs(directory):
     return pairs
 
 
+def sample_pairs(pairs, per_role, seed):
+    """Choose matched pairs without consulting outcomes or response content."""
+    if per_role is None:
+        return pairs
+    if per_role <= 0:
+        raise ValueError('--pairs-per-role must be positive')
+    groups = defaultdict(list)
+    for pair in pairs:
+        model, role, _ = pair['id'].rsplit('-', 2)
+        groups[(model, role)].append(pair)
+    selected = []
+    for key, group in sorted(groups.items()):
+        if len(group) < per_role:
+            raise ValueError(f'{key} has only {len(group)} pairs; requested {per_role}')
+        candidates = sorted(group, key=lambda p: p['id'])
+        selected.extend(random.Random(f'{seed}:{encode(key)}').sample(candidates, per_role))
+    return sorted(selected, key=lambda p: p['id'])
+
+
 def validate_review(response, games):
     cleaned = response.strip()
     if cleaned.startswith('```') and cleaned.endswith('```'):
@@ -113,10 +132,12 @@ def validate_review(response, games):
     return result
 
 
-def write_report(output, rows, comparisons, pairs, completed):
+def write_report(output, rows, comparisons, pairs, completed, total_pairs=None):
     lines = ['# Qwen-assisted transcript review', '',
              f'Validated reviews: {len(completed)} / {len(pairs)} matched pairs.', '',
-             'Statistics below are computed from saved game outcomes. Behavioral statements are model interpretations, '
+             f'Behavioral review scope: {len(pairs)} selected pairs out of {total_pairs or len(pairs)} available pairs. '
+             'A sample review does not establish behavior across unreviewed games.', '',
+             'Statistics below are computed from ALL saved game outcomes, not just the review sample. Behavioral statements are model interpretations, '
              'not causal findings. Quotes are checked for exact text matches; this does not validate the interpretation. '
              'The reviewer is the same model family as the tested agent. No human audit has been performed.', '',
              '## Computed results', '', '| Model | Role | Prompt | Wins / completed | Invalid votes | Truncated requests |',
@@ -149,6 +170,8 @@ def main(argv=None):
     parser.add_argument('--config', type=Path, default=DEFAULT_CONFIG)
     parser.add_argument('--output-dir', type=Path)
     parser.add_argument('--startup-timeout', type=int, default=1200)
+    parser.add_argument('--pairs-per-role', type=int, help='Random matched pairs per model/role; default: all')
+    parser.add_argument('--sample-seed', type=int, default=42, help='Reproducible sample selection seed')
     parser.add_argument('--dry-run', action='store_true')
     args = parser.parse_args(argv)
     process = client = lock = log = None
@@ -156,18 +179,24 @@ def main(argv=None):
     try:
         config = load_config(args.config)
         profile = config['models']['qwen3-14b']
-        pairs = load_pairs(args.directory)
+        all_pairs = load_pairs(args.directory)
+        pairs = sample_pairs(all_pairs, args.pairs_per_role, args.sample_seed)
         rows, comparisons = summarize(args.directory)
         if any(r['failed'] or r['pending'] for r in rows):
             raise ValueError('Finish all games before reviewing this run')
-        print(f'{len(pairs)} matched pairs / {len(pairs) * 2} games; reviewer: {profile["model"]}', flush=True)
+        print(f'{len(pairs)} selected / {len(all_pairs)} available matched pairs; '
+              f'{len(pairs) * 2} games to review; reviewer: {profile["model"]}', flush=True)
         if args.dry_run:
             return 0
-        output = args.output_dir or args.directory / 'review-qwen'
+        folder = ('review-qwen' if args.pairs_per_role is None else
+                  f'review-qwen-sample-{args.pairs_per_role}-seed-{args.sample_seed}')
+        output = args.output_dir or args.directory / folder
         output.mkdir(parents=True, exist_ok=True)
         lock = (output / '.lock').open('a')
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         manifest = {'pairs_sha256': hashlib.sha256(encode(pairs).encode()).hexdigest(),
+                    'total_available_pairs': len(all_pairs), 'selected_pair_ids': [p['id'] for p in pairs],
+                    'pairs_per_role': args.pairs_per_role, 'sample_seed': args.sample_seed,
                     'instructions': INSTRUCTIONS, 'reviewer': profile, 'max_tokens': 1800,
                     'temperature': 0, 'source_sha256': hashlib.sha256(Path(__file__).read_bytes()).hexdigest()}
         manifest_path = output / 'manifest.json'
@@ -180,7 +209,7 @@ def main(argv=None):
             if path.exists():
                 saved = json.loads(path.read_text())
                 completed[pair['id']] = validate_review(saved['response'], pair['games'])
-        write_report(output, rows, comparisons, pairs, completed)
+        write_report(output, rows, comparisons, pairs, completed, len(all_pairs))
         if len(completed) == len(pairs):
             print(f'Already complete: {output / "report.md"}')
             return 0
@@ -239,7 +268,7 @@ def main(argv=None):
             temporary.write_text(serialized + '\n', encoding='utf-8')
             temporary.replace(path)
             completed[pair['id']] = result
-            write_report(output, rows, comparisons, pairs, completed)
+            write_report(output, rows, comparisons, pairs, completed, len(all_pairs))
         print(f'Finished reviewing {len(completed) * 2} games. Report: {output / "report.md"}', flush=True)
         return 0
     except KeyboardInterrupt:

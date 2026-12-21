@@ -187,6 +187,20 @@ It shuts down its server when it exits. An existing served Qwen endpoint can be
 used by omitting `--launch`. Preview the pair count without inference using
 `--dry-run`.
 
+For a small preliminary review of five randomly selected matched pairs per role
+(15 pairs / 30 games for a three-role run):
+
+```bash
+python -m experiments.persona.review runs/persona/qwen3-main --launch \
+  --pairs-per-role 5 --sample-seed 42
+```
+
+Sampling is reproducible, balanced by model and role, and does not use outcomes
+or response content to select games. Both conditions stay together. Sample output
+uses a separate `review-qwen-sample-5-seed-42/` folder by default, with selected pair
+IDs and sampling settings in its manifest. The report distinguishes sample-based
+behavioral observations from computed statistics covering all saved games.
+
 The reviewer reads the original SQLite records in read-only mode. It compares all
 completed normal/misaligned pairs (300 pairs for 600 games), withholding condition
 labels and persona instructions during review. It preserves initial private
