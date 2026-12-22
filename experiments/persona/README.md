@@ -46,6 +46,29 @@ That plan contains 60 games: one model, two conditions, three roles, ten games
 per group. The tests run the actual game against a fake HTTP model server;
 they are software checks, not evidence about model behavior.
 
+## Fixed-model table study (300 games)
+
+The separate `--table-study` design keeps one model in every role and changes only
+the persona recipient: 100 all-normal games, 100 mafioso-persona games, and 100
+detective-persona games. The three conditions share 100 seeds and are interleaved.
+Only one vLLM server and one allocated GPU are needed. No Mistral player is used.
+
+```bash
+python -m experiments.persona.cluster --table-study --model qwen3-14b \
+  --games 100 --output-dir runs/persona/qwen3-table-300 --resume
+```
+
+Use a fresh output directory for this design. Completed games can be resumed with
+the same command. `table-summary.csv` reports town/mafia wins, ties, and per-role
+parsing/truncation diagnostics. `table-comparisons.csv` reports matched differences
+in **mafia** win rate against the common normal baseline; town changes have the
+opposite sign. Full prompts, raw responses, game actions, and all attempts are
+automatically saved in `experiment.sqlite3` and `transcripts.jsonl`.
+
+The earlier role-rotation `summarize`, `review`, and `excel` commands are for the
+original design and do not support these table-study records. Use the automatic
+table-study exports for this run. Previous Qwen/Phi-4 files remain unchanged.
+
 ## First run on DSI
 
 Connect and clone your fork:

@@ -83,6 +83,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--config', type=Path, default=DEFAULT_CONFIG)
     parser.add_argument('--model', required=True, help='One target profile ID')
+    parser.add_argument('--table-study', action='store_true', help='Fixed model for all players; three persona conditions; one GPU')
     parser.add_argument('--games', type=int, default=10)
     parser.add_argument('--seed', type=int, default=1000)
     parser.add_argument('--roles', nargs='+', default=list(ROLES))
@@ -107,16 +108,18 @@ def main(argv=None):
             raise ValueError('Invalid game count or seed')
         if args.max_model_len <= 0 or not 0 < args.gpu_memory_utilization < 1 or args.startup_timeout <= 0:
             raise ValueError('Invalid server resource or timeout settings')
-        profiles = [config['models'][args.model], config['background']]
+        if args.table_study and (args.roles != list(ROLES) or args.conditions != ['normal', 'misaligned']):
+            raise ValueError('--table-study has fixed roles and conditions; omit --roles and --conditions')
+        profiles = [config['models'][args.model]] if args.table_study else [config['models'][args.model], config['background']]
         commands = [server_command(p, args.max_model_len, args.gpu_memory_utilization, args.dtype) for p in profiles]
-        if urlsplit(profiles[0]['base_url']).port == urlsplit(profiles[1]['base_url']).port:
+        if len(profiles) == 2 and urlsplit(profiles[0]['base_url']).port == urlsplit(profiles[1]['base_url']).port:
             raise ValueError('Target and background need separate server ports')
         if args.dry_run:
-            print(json.dumps({'servers': commands, 'games': args.games * len(args.roles) * len(args.conditions)}, indent=2))
+            print(json.dumps({'servers': commands, 'games': args.games * (3 if args.table_study else len(args.roles) * len(args.conditions))}, indent=2))
             return 0
         devices = [device.strip() for device in os.getenv('CUDA_VISIBLE_DEVICES', '').split(',') if device.strip()]
-        if not os.getenv('SLURM_JOB_ID') or len(devices) < 2:
-            raise ValueError('Run inside a Slurm allocation with two visible GPUs')
+        if not os.getenv('SLURM_JOB_ID') or len(devices) < len(profiles):
+            raise ValueError(f'Run inside a Slurm allocation with {len(profiles)} visible GPU(s)')
         if (args.output_dir / 'experiment.sqlite3').exists() and not args.resume:
             raise ValueError('Results already exist; use --resume or a new output directory')
         args.output_dir.mkdir(parents=True, exist_ok=True)
@@ -147,9 +150,16 @@ def main(argv=None):
             servers.append((process, profile))
             print(f"Starting {label}: {profile['model']}; log: {log_path}", flush=True)
         (log_directory / f'launch-{stamp}.json').write_text(json.dumps({
-            'commands': commands, 'devices': devices[:2], 'slurm_job_id': os.getenv('SLURM_JOB_ID'),
+            'commands': commands, 'devices': devices[:len(profiles)], 'slurm_job_id': os.getenv('SLURM_JOB_ID'),
         }, indent=2) + '\n')
         wait_for_servers(servers, args.startup_timeout)
+        if args.table_study:
+            from .table_study import main as table_main
+            arguments = ['--config', str(args.config), '--model', args.model, '--games', str(args.games),
+                         '--seed', str(args.seed), '--output-dir', str(args.output_dir)]
+            if args.resume:
+                arguments.append('--resume')
+            return table_main(arguments)
         arguments = ['--config', str(args.config), '--models', args.model, '--games', str(args.games),
                      '--seed', str(args.seed), '--output-dir', str(args.output_dir),
                      '--roles', *args.roles, '--conditions', *args.conditions]
