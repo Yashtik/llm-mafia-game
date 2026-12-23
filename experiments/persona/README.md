@@ -65,6 +65,23 @@ in **mafia** win rate against the common normal baseline; town changes have the
 opposite sign. Full prompts, raw responses, game actions, and all attempts are
 automatically saved in `experiment.sqlite3` and `transcripts.jsonl`.
 
+For a new batch with independent randomized game setups and separate response
+sampling streams in every condition, use `--random-games`, a new seed range and
+a new output directory. Omit `--resume` so an existing run cannot be reused:
+
+```bash
+python -m experiments.persona.cluster --table-study --random-games \
+  --model qwen3-14b --games 100 --seed 20000 \
+  --output-dir runs/persona/qwen3-random-300
+```
+
+This assigns 300 distinct game seeds (20000–20299), 100 to each condition, and
+separate reproducible response seeds per trial and role. Other players keep the
+normal game prompt. The randomized mode reports unpaired win-rate differences,
+not matched-seed comparisons. Repeated layouts, phrases or winners can still
+occur by chance. This option never guarantees unique dialogue. A rerun into an
+existing result directory without `--resume` fails instead of skipping games.
+
 The earlier role-rotation `summarize`, `review`, and `excel` commands are for the
 original design and do not support these table-study records. Use the automatic
 table-study exports for this run. Previous Qwen/Phi-4 files remain unchanged.

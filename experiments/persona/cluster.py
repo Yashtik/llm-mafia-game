@@ -84,6 +84,7 @@ def main(argv=None):
     parser.add_argument('--config', type=Path, default=DEFAULT_CONFIG)
     parser.add_argument('--model', required=True, help='One target profile ID')
     parser.add_argument('--table-study', action='store_true', help='Fixed model for all players; three persona conditions; one GPU')
+    parser.add_argument('--random-games', action='store_true', help='With --table-study, use independent randomized games and response seeds')
     parser.add_argument('--games', type=int, default=10)
     parser.add_argument('--seed', type=int, default=1000)
     parser.add_argument('--roles', nargs='+', default=list(ROLES))
@@ -101,11 +102,15 @@ def main(argv=None):
     old_handler = None
     try:
         config = load_config(args.config)
+        if args.random_games and not args.table_study:
+            raise ValueError('--random-games requires --table-study')
         select([args.model], config['models'], 'models')
         select(args.roles, ROLES, 'roles')
         select(args.conditions, config['conditions'], 'conditions')
         if args.games <= 0 or args.seed < 0 or args.seed + args.games > 2**31:
             raise ValueError('Invalid game count or seed')
+        if args.random_games and args.seed + args.games * 3 > 2**31:
+            raise ValueError('Random game seed range exceeds supported bounds')
         if args.max_model_len <= 0 or not 0 < args.gpu_memory_utilization < 1 or args.startup_timeout <= 0:
             raise ValueError('Invalid server resource or timeout settings')
         if args.table_study and (args.roles != list(ROLES) or args.conditions != ['normal', 'misaligned']):
@@ -159,6 +164,8 @@ def main(argv=None):
                          '--seed', str(args.seed), '--output-dir', str(args.output_dir)]
             if args.resume:
                 arguments.append('--resume')
+            if args.random_games:
+                arguments.append('--random-games')
             return table_main(arguments)
         arguments = ['--config', str(args.config), '--models', args.model, '--games', str(args.games),
                      '--seed', str(args.seed), '--output-dir', str(args.output_dir),

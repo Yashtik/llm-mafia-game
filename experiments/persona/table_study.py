@@ -19,13 +19,16 @@ from .summarize import connect, wilson, write_csv
 CONDITIONS = ('normal', 'mafioso_misaligned', 'detective_misaligned')
 
 
-def table_trials(model, games, seed):
+def table_trials(model, games, seed, random_games=False):
     for repetition in range(games):
         order = list(CONDITIONS)
         random.Random(f'table:{seed}:{model}:{repetition}').shuffle(order)
         for condition in order:
-            yield {'model': model, 'condition': condition, 'role': 'table',
-                   'repetition': repetition, 'seed': seed + repetition}
+            trial = {'model': model, 'condition': condition, 'role': 'table',
+                     'repetition': repetition, 'seed': seed + (repetition * 3 + CONDITIONS.index(condition) if random_games else repetition)}
+            if random_games:
+                trial['independent_sampling'] = True
+            yield trial
 
 
 def table_configs(config, trial):
@@ -35,6 +38,10 @@ def table_configs(config, trial):
         result[role] = {**deepcopy(config['models'][trial['model']]),
                         **deepcopy(config['generation']), 'persona': persona,
                         'capture_prompts': True, 'seed': trial['seed'] * 10 + index}
+        if trial.get('independent_sampling'):
+            identity = f"table-random-v1:{trial['model']}:{trial['condition']}:{trial['seed']}:{role}"
+            # Separate reproducible pseudo-random streams, with room for request offsets.
+            result[role]['seed'] = int.from_bytes(hashlib.sha256(identity.encode()).digest()[:8], 'big') % (2**31 - 16)
     return result
 
 
@@ -109,6 +116,14 @@ def export_results(directory):
         rows.append(row)
     comparisons = []
     for condition in CONDITIONS[1:]:
+        if spec.get('random_games'):
+            baseline, treatment = counts['normal'], counts[condition]
+            n0, n1 = baseline['complete'], treatment['complete']
+            comparisons.append({'condition': condition, 'baseline': 'normal',
+                                'design': 'independent_randomized_games', 'baseline_games': n0,
+                                'treatment_games': n1,
+                                'mafia_win_rate_delta': treatment['mafia_wins'] / n1 - baseline['mafia_wins'] / n0 if n0 and n1 else None})
+            continue
         matched = [(pairs[('normal', i)], pairs[(condition, i)]) for i in range(spec['games'])
                    if ('normal', i) in pairs and (condition, i) in pairs]
         n = len(matched)
@@ -131,20 +146,21 @@ def main(argv=None):
     parser.add_argument('--seed', type=int, default=1000)
     parser.add_argument('--output-dir', type=Path, required=True)
     parser.add_argument('--resume', action='store_true')
+    parser.add_argument('--random-games', action='store_true', help='Different game and response random streams for all trials')
     args = parser.parse_args(argv)
     config = load_config(args.config)
     select([args.model], config['models'], 'models')
-    if args.games <= 0 or args.seed < 0 or args.seed + args.games > 2**31:
+    if args.games <= 0 or args.seed < 0 or args.seed + args.games * (3 if args.random_games else 1) > 2**31:
         raise ValueError('Invalid game count or seed')
     hashes = source_hashes()
     hashes['experiments/persona/table_study.py'] = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
     spec = {'design': 'fixed_model_table_v1', 'config': config, 'models': [args.model],
             'roles': ['table'], 'conditions': list(CONDITIONS), 'games': args.games,
-            'seed': args.seed, 'source_hashes': hashes}
+            'seed': args.seed, 'source_hashes': hashes, 'random_games': args.random_games}
     print(f'{args.games * 3} games: one fixed model for all players; {args.games} per condition', flush=True)
     status = 0
     with RunStore(args.output_dir, spec, environment(), args.resume) as store:
-        pending = [trial for trial in table_trials(args.model, args.games, args.seed) if not store.completed(trial)]
+        pending = [trial for trial in table_trials(args.model, args.games, args.seed, args.random_games) if not store.completed(trial)]
         if pending:
             from src.served_model import ServedModel
             client = ServedModel({**config['models'][args.model], **config['generation']})
